@@ -2133,30 +2133,26 @@ def _auto_open_app(app_key: str):
         # Profile lookup can fail transiently; the signed-in home still works and
         # its normal "Enter" button remains available.
         return
+    # Only ever try a new tab.  Never touch the parent document / top location:
+    # a meta-refresh injected into the Streamlit head survives SPA reruns and
+    # causes endless redirects through share.streamlit.io; navigating the parent
+    # replaces the (now signed-in) portal home with the child app.
+    # If the browser blocks the popup, the signed-in home stays intact and its
+    # normal "Enter" button opens the app with a real user gesture.
     script = (
         "<script>(function(){var u=" + url + ";"
-        "function fallback(){"
-        "try{window.parent.location.href=u;return;}catch(e){}"
-        "try{window.top.location.href=u;return;}catch(e){}"
-        "try{var d=window.parent.document;if(d&&d.head){"
-        "var m=d.createElement('meta');m.setAttribute('http-equiv','refresh');"
-        "m.setAttribute('content','0;url='+u);d.head.appendChild(m);return;}}catch(e){}"
-        "try{window.location.href=u;}catch(e){}"
-        "}"
-        "try{var w=window.open(u,'_blank');if(w){try{w.opener=null;w.focus();}catch(e){}return;}}catch(e){}"
-        "fallback();"
+        "try{var w=window.open(u,'_blank');"
+        "if(w){try{w.opener=null;}catch(e){}try{w.focus();}catch(e){}}}"
+        "catch(e){}"
         "})();</script>"
     )
     try:
         from streamlit.components.v1 import html as components_html
         components_html(script, height=0)
     except Exception:
-        # Newer Streamlit versions may drop components.v1.html; fall back quietly,
-        # the collapsed manual link in the dialog is still available.
-        try:
-            st.iframe(script, height=0)
-        except Exception:
-            pass
+        # If a future Streamlit removes components.v1.html, simply skip the
+        # automatic popup; the signed-in home and its Enter button still work.
+        pass
 
 
 def _render_launch_button(app_key: str):
