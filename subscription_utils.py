@@ -83,6 +83,27 @@ def get_user_profile(user_id: str) -> Dict[str, Any]:
     }
 
 
+PORTAL_URL = "https://techlife-app.streamlit.app/"
+
+
+def _show_portal_signin_prompt():
+    """Guide visitors to sign in / register at the portal instead of a bare error."""
+    zh = st.query_params.get("lang", "zh") != "en"
+    st.markdown("### 🔑 登入 / 註冊 · Sign in / Register")
+    st.markdown(
+        "請到 TechLife 門戶登入或註冊新帳號，再從門戶點「進入」開啟本工具；新帳號有 30 次免費額度。"
+        if zh
+        else "Sign in or register at the TechLife portal, then click Enter to open this tool. New accounts get 30 free trials."
+    )
+    st.link_button(
+        "前往 TechLife 門戶登入 / 註冊" if zh else "Go to TechLife portal to sign in / register",
+        PORTAL_URL,
+        use_container_width=True,
+        type="primary",
+    )
+    st.stop()
+
+
 def authenticate_from_portal() -> Optional[Dict[str, Any]]:
     """
     从门户跳转参数认证用户。
@@ -107,16 +128,14 @@ def authenticate_from_portal() -> Optional[Dict[str, Any]]:
                 "trials_left": profile.get("free_trials_remaining", payload.get("trials_left", 0)),
                 "organization_id": org_id,
             }
-        st.error("登录凭证无效或已过期，请返回门户重新登录。")
-        st.stop()
+        _show_portal_signin_prompt()
 
     user_id = query_params.get("user_id")
     email = query_params.get("email")
     if user_id and email:
         profile = get_user_profile(user_id)
         if profile.get("email") and profile.get("email") != email:
-            st.error("登录信息不匹配，请返回门户重新登录。")
-            st.stop()
+            _show_portal_signin_prompt()
         org_id = profile.get("organization_id")
         tier = profile.get("subscription_tier", "free")
         if org_id:
@@ -136,8 +155,7 @@ def authenticate_from_portal() -> Optional[Dict[str, Any]]:
 def require_portal_user() -> Dict[str, Any]:
     user = authenticate_from_portal()
     if user is None:
-        st.error("未检测到门户登录信息，请返回 TechLife 门户重新登录。")
-        st.stop()
+        _show_portal_signin_prompt()
     return user
 
 

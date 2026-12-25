@@ -1,6 +1,7 @@
 import streamlit as st
 import requests
 import stripe
+from html import escape
 from datetime import datetime, timedelta, date
 from typing import Dict, Optional
 from urllib.parse import quote
@@ -1720,35 +1721,11 @@ def render_login_form():
             submitted = st.form_submit_button(t()["login_btn"], type="primary", use_container_width=True)
             
             if submitted and email and password:
-                try:
-                    login_email = email.strip()
-                    auth_url = f"{SUPABASE_URL}/auth/v1/token?grant_type=password"
-                    response = requests.post(
-                        auth_url,
-                        headers=AUTH_HEADERS,
-                        json={"email": login_email, "password": password},
-                    )
-
-                    if response.status_code == 200:
-                        data = response.json()
-                        st.session_state.authenticated = True
-                        st.session_state.user_id = data.get("user", {}).get("id")
-                        st.session_state.user_email = login_email
-                        st.rerun()
-                    else:
-                        try:
-                            err_body = response.json()
-                            err_msg = (
-                                err_body.get("error_description")
-                                or err_body.get("msg")
-                                or err_body.get("message")
-                                or "未知错误"
-                            )
-                        except ValueError:
-                            err_msg = response.text or "未知错误"
-                        st.error(f"登录失败: {err_msg}")
-                except Exception as e:
-                    st.error(f"登录失败: {e}")
+                ok, err = _sign_in(email, password)
+                if ok:
+                    st.rerun()
+                else:
+                    st.error(err)
         
         # 注册和忘记密码按钮
         col_reg, col_forgot = st.columns(2)
@@ -2095,16 +2072,148 @@ def render_app_navigation(profile, tier, remaining):
                 st.markdown(button_html, unsafe_allow_html=True)
 
 
+def _sign_in(email: str, password: str):
+    """Authenticate with Supabase and set session state. Returns (ok, error_text)."""
+    try:
+        login_email = email.strip()
+        response = requests.post(
+            f"{SUPABASE_URL}/auth/v1/token?grant_type=password",
+            headers=AUTH_HEADERS,
+            json={"email": login_email, "password": password},
+        )
+        if response.status_code == 200:
+            data = response.json()
+            st.session_state.authenticated = True
+            st.session_state.user_id = data.get("user", {}).get("id")
+            st.session_state.user_email = login_email
+            return True, ""
+        try:
+            err_body = response.json()
+            err_msg = (
+                err_body.get("error_description")
+                or err_body.get("msg")
+                or err_body.get("message")
+                or "未知错误"
+            )
+        except ValueError:
+            err_msg = response.text or "未知错误"
+        return False, f"登录失败: {err_msg}"
+    except Exception as e:
+        return False, f"登录失败: {e}"
+
+
+def _launch_url_for(app_key: str) -> str:
+    """Signed child-app URL for the currently signed-in user."""
+    profile = safe_get_profile(st.session_state.user_id)
+    org_id = profile.get("organization_id")
+    lang = st.session_state.get("lang", "zh")
+    return build_app_launch_url(
+        APP_URLS[app_key],
+        st.session_state.user_id,
+        st.session_state.user_email,
+        "zh" if lang == "zh" else "en",
+        profile.get("subscription_tier", "free"),
+        profile.get("free_trials_remaining", 30),
+        organization_id=org_id,
+        organization_name=profile_organization_name(profile, lang=lang),
+        organization_name_zh=profile.get("organization_name_zh"),
+        organization_name_en=profile.get("organization_name_en"),
+        organization_name_display_mode=profile.get("organization_name_display_mode") or "auto",
+        org_role=profile.get("org_role"),
+    )
+
+
+def _render_launch_button(app_key: str):
+    """Big 'open app' link shown right after sign-in."""
+    lang = st.session_state.get("lang", "zh")
+    name = t().get(f"nav_app_{app_key}") or app_display_name(app_key, lang=lang)
+    label = f"👉 進入 {name}" if lang == "zh" else f"👉 Open {name}"
+    url = escape(_launch_url_for(app_key), quote=True)
+    st.markdown(
+        '<a href="' + url + '" target="_blank" rel="noopener noreferrer" style="'
+        'display:inline-block;width:100%;padding:8px 16px;background-color:#ff4b4b;'
+        'color:white;text-align:center;text-decoration:none;border-radius:8px;'
+        'font-weight:500;cursor:pointer;">' + label + '</a>',
+        unsafe_allow_html=True,
+    )
+    st.caption("新視窗開啟" if lang == "zh" else "Opens in a new tab")
+
+
+@st.dialog("登入 / 註冊 · Sign in / Register")
+def _open_app_access_dialog(app_key: str):
+    """Guest clicked a child app: offer sign-in / registration instead of a dead link."""
+    lang = st.session_state.get("lang", "zh")
+    zh = lang == "zh"
+    name = t().get(f"nav_app_{app_key}") or app_display_name(app_key, lang=lang)
+    st.caption(
+        f"進入「{name}」需要先登入；新帳號有 30 次免費額度。"
+        if zh
+        else f"Sign in to open {name}. New accounts get 30 free trials."
+    )
+
+    if st.session_state.get("authenticated"):
+        _render_launch_button(app_key)
+        return
+
+    tab_login, tab_register = st.tabs(
+        ["🔑 登入" if zh else "🔑 Sign in", "📝 註冊" if zh else "📝 Register"]
+    )
+    with tab_login:
+        with st.form("guest_access_login_form"):
+            email = st.text_input(t()["email_placeholder"], key="guest_access_email")
+            password = st.text_input(t()["password_placeholder"], type="password", key="guest_access_password")
+            submitted = st.form_submit_button(t()["login_btn"], type="primary", use_container_width=True)
+        if submitted and email and password:
+            ok, err = _sign_in(email, password)
+            if ok:
+                st.success("✅ 登入成功，可直接進入工具" if zh else "✅ Signed in. You can open the tool now.")
+                _render_launch_button(app_key)
+            else:
+                st.error(err)
+        if st.button(t()["forgot_password"], key="guest_access_forgot", use_container_width=True):
+            st.session_state.show_login = True
+            st.session_state.show_register = False
+            st.session_state.reset_password = True
+            st.rerun()
+    with tab_register:
+        with st.form("guest_access_register_form"):
+            reg_email = st.text_input(t()["email_placeholder"], key="guest_access_reg_email")
+            reg_password = st.text_input(t()["password_placeholder"], type="password", key="guest_access_reg_password")
+            reg_confirm = st.text_input(t()["confirm_password"], type="password", key="guest_access_reg_confirm")
+            reg_submitted = st.form_submit_button(t()["register_submit"], type="primary", use_container_width=True)
+        if reg_submitted:
+            if not reg_email or not reg_password:
+                st.warning("请填写邮箱和密码" if zh else "Please fill in email and password")
+            elif reg_password != reg_confirm:
+                st.warning("两次输入的密码不一致" if zh else "Passwords do not match")
+            elif len(reg_password) < 6:
+                st.warning("密码长度至少6位" if zh else "Password must be at least 6 characters")
+            else:
+                try:
+                    resp = requests.post(
+                        f"{SUPABASE_URL}/auth/v1/signup",
+                        headers=AUTH_HEADERS,
+                        json={"email": reg_email, "password": reg_password},
+                    )
+                    if resp.status_code == 200:
+                        st.success(t()["register_success"])
+                        st.info("👈 " + ("請切換到「登入」頁籤登入" if zh else "Switch to the Sign in tab to continue"))
+                    else:
+                        msg = resp.json().get("msg", "注册失败")
+                        st.error(t()["email_exists"] if "User already registered" in msg else f"注册失败: {msg}")
+                except Exception as e:
+                    st.error(f"注册失败: {e}" if zh else f"Registration failed: {e}")
+
+
 def render_guest_app_navigation():
-    """Public app catalog for visitors: plain links, no identity / token params."""
+    """Public app catalog for visitors: Enter opens a sign-in / register dialog."""
     lang = st.session_state.lang
     st.markdown(f"### {t()['nav_title']}")
     st.caption(
-        "🔗 点击「进入」在新窗口打开；免登录即可浏览，需要使用计算、次数或进阶功能时才会提示登录／升级。"
+        "🔗 點擊「進入」會先跳出登入／註冊視窗；登入後即可開啟工具（新帳號 30 次免費額度）。"
         if lang == "zh"
-        else "🔗 Enter opens the app in a new window. Browse freely; sign-in / upgrade is only prompted when a calculation, trial or advanced feature is used."
+        else "🔗 Clicking Enter opens a sign-in / registration dialog first. New accounts get 30 free trials."
     )
-    lang_param = "zh" if lang == "zh" else "en"
 
     for app_key in PORTAL_APP_KEYS:
         if app_key not in APP_URLS:
@@ -2125,22 +2234,14 @@ def render_guest_app_navigation():
             with col_desc:
                 st.caption(desc)
             with col_btn:
-                url = f"{APP_URLS[app_key]}?lang={lang_param}"
-                button_html = f'''
-                    <a href="{url}" target="_blank" rel="noopener noreferrer" style="
-                        display: inline-block;
-                        width: 100%;
-                        padding: 8px 16px;
-                        background-color: #ff4b4b;
-                        color: white;
-                        text-align: center;
-                        text-decoration: none;
-                        border-radius: 8px;
-                        font-weight: 500;
-                        cursor: pointer;
-                    ">{t()['enter_app']}</a>
-                    '''
-                st.markdown(button_html, unsafe_allow_html=True)
+                if st.button(
+                    t()["enter_app"],
+                    key=f"guest_enter_{app_key}",
+                    type="primary",
+                    use_container_width=True,
+                ):
+                    st.session_state.pending_app_key = app_key
+                    _open_app_access_dialog(app_key)
 
 
 def render_guest_home():
@@ -2151,9 +2252,9 @@ def render_guest_home():
         st.markdown(f"<p style='text-align: center; color: gray;'>{t()['main_subtitle']}</p>", unsafe_allow_html=True)
         st.markdown("---")
         st.caption(
-            "免登录即可浏览全部工具；点击「进入」后，需要使用计算、次数或进阶功能时才会提示登录／升级。"
+            "免登入即可瀏覽全部工具；點「進入」會先跳出登入／註冊視窗，登入後即可使用（新帳號 30 次免費額度）。"
             if st.session_state.lang == "zh"
-            else "Browse every tool without signing in. Login / upgrade is only prompted when you use calculations, trials or advanced features."
+            else "Browse every tool without signing in. Enter opens a sign-in / registration dialog; new accounts get 30 free trials."
         )
         col_login, col_register = st.columns(2)
         with col_login:
@@ -2175,6 +2276,18 @@ def render_main_app():
 
     col1, col2, col3 = st.columns([1, 3, 1])
     with col2:
+        pending_app = st.session_state.pop("pending_app_key", None)
+        if pending_app and pending_app in APP_URLS:
+            _pending_name = t().get(f"nav_app_{pending_app}") or app_display_name(
+                pending_app, lang=st.session_state.lang
+            )
+            st.success(
+                f"✅ 已登入，點擊下方按鈕開啟「{_pending_name}」"
+                if st.session_state.lang == "zh"
+                else f"✅ Signed in. Click below to open {_pending_name}"
+            )
+            _render_launch_button(pending_app)
+            st.markdown("---")
         profile = safe_get_profile(st.session_state.user_id)
         tier = profile.get("subscription_tier", "free")
         remaining = profile.get("free_trials_remaining", 30)
