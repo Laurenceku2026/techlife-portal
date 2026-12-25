@@ -908,6 +908,9 @@ if "user_email" not in st.session_state:
     st.session_state.user_email = None
 if "show_register" not in st.session_state:
     st.session_state.show_register = False
+if "show_login" not in st.session_state:
+    # 免登录主页为默认页；只有访客主动点「登入」才显示登录表单。
+    st.session_state.show_login = False
 if "reset_password" not in st.session_state:
     st.session_state.reset_password = False
 if "admin_mode" not in st.session_state:
@@ -971,7 +974,7 @@ def handle_stripe_callback():
         st.query_params.clear()
 
 def reset_to_guest_session():
-    """Clear auth and widget state before showing the public login page."""
+    """Clear auth and widget state before showing the public home page."""
     preserved_lang = st.session_state.get("lang", "zh")
     password_flash = st.session_state.get("_password_changed_flash", False)
     keys_to_delete = [key for key in list(st.session_state.keys()) if not str(key).startswith("_")]
@@ -985,6 +988,7 @@ def reset_to_guest_session():
     st.session_state.org_admin_mode = False
     st.session_state.show_admin_login = False
     st.session_state.show_register = False
+    st.session_state.show_login = False
     st.session_state.reset_password = False
     st.session_state.pending_delete_org_id = None
     st.session_state.portal_view = None
@@ -1013,6 +1017,7 @@ def reset_to_authenticated_main_session():
     st.session_state.org_admin_mode = False
     st.session_state.show_admin_login = False
     st.session_state.show_register = False
+    st.session_state.show_login = False
     st.session_state.reset_password = False
     st.session_state.pending_delete_org_id = None
     st.session_state.portal_view = None
@@ -1617,6 +1622,18 @@ def render_sidebar():
                         '''
                         st.markdown(button_html, unsafe_allow_html=True)
                         st.info(t()["refresh_tip"])
+        else:
+            st.divider()
+            if st.button(
+                "🔑 登录 / 注册" if st.session_state.lang == "zh" else "🔑 Sign in / Sign up",
+                key="guest_sidebar_login",
+                use_container_width=True,
+                type="primary",
+            ):
+                st.session_state.show_login = True
+                st.session_state.show_register = False
+                st.session_state.show_admin_login = False
+                st.rerun()
 
 def render_top_buttons():
     profile = None
@@ -1671,8 +1688,15 @@ def render_admin_login_form():
                     st.rerun()
                 else:
                     st.error(t()["admin_error"])
-        if st.button(t()["admin_back"], use_container_width=True):
+        back_to_login = st.session_state.get("show_login", False)
+        back_label = (
+            t()["admin_back"]
+            if back_to_login
+            else ("← 返回主页" if st.session_state.lang == "zh" else "← Back to home")
+        )
+        if st.button(back_label, use_container_width=True):
             st.session_state.show_admin_login = False
+            st.session_state.show_login = back_to_login
             st.rerun()
 #-------------
 def render_login_form():
@@ -1737,18 +1761,13 @@ def render_login_form():
                 st.session_state.reset_password = True
                 st.rerun()
 
-        # Guest read-only preview (pilot: EML calculator).  Sign-in, trials
-        # and subscription logic above are untouched.
-        st.markdown("---")
-        with st.container(border=True):
-            if st.session_state.lang == "zh":
-                st.markdown("**🔎 免費預覽（無需登入）**")
-                st.caption("健康照明計算器 EML / m-EDI：可先瀏覽介面、方法說明與光譜資料；按「計算」時才會提示登入／註冊，新帳號有 30 次免費額度。")
-                st.markdown("[免費預覽健康照明計算器 →](https://healthy-light-calculator.streamlit.app)")
-            else:
-                st.markdown("**🔎 Free preview (no sign-in)**")
-                st.caption("Healthy Lighting Calculator (EML / m-EDI): browse the interface, method notes and spectral data first; only the Calculate button prompts sign-in, with 30 free trials.")
-                st.markdown("[Preview the EML calculator →](https://healthy-light-calculator.streamlit.app)")
+        if st.button(
+            "← 返回主页" if st.session_state.lang == "zh" else "← Back to home",
+            key="login_back_home",
+            use_container_width=True,
+        ):
+            st.session_state.show_login = False
+            st.rerun()
 
 def render_register_form():
     col1, col2, col3 = st.columns([1, 2, 1])
@@ -1903,6 +1922,7 @@ def render_password_reset_panel() -> bool:
                     pass
                 st.session_state.reset_password = False
                 st.session_state.show_register = False
+                st.session_state.show_login = True
             elif err == "token_expired":
                 st.error(t()["reset_password_expired"])
             else:
@@ -1916,6 +1936,7 @@ def render_password_reset_panel() -> bool:
             pass
         st.session_state.reset_password = False
         st.session_state.show_register = False
+        st.session_state.show_login = True
         st.rerun()
     return True
 
@@ -2072,6 +2093,81 @@ def render_app_navigation(profile, tier, remaining):
                     ">{t()['enter_app']}</a>
                     '''
                 st.markdown(button_html, unsafe_allow_html=True)
+
+
+def render_guest_app_navigation():
+    """Public app catalog for visitors: plain links, no identity / token params."""
+    lang = st.session_state.lang
+    st.markdown(f"### {t()['nav_title']}")
+    st.caption(
+        "🔗 点击「进入」在新窗口打开；免登录即可浏览，需要使用计算、次数或进阶功能时才会提示登录／升级。"
+        if lang == "zh"
+        else "🔗 Enter opens the app in a new window. Browse freely; sign-in / upgrade is only prompted when a calculation, trial or advanced feature is used."
+    )
+    lang_param = "zh" if lang == "zh" else "en"
+
+    for app_key in PORTAL_APP_KEYS:
+        if app_key not in APP_URLS:
+            continue
+        name = t().get(f"nav_app_{app_key}") or app_display_name(app_key, lang=lang)
+        desc = app_description(app_key, lang=lang)
+        icon_html = app_icon_html(app_key)
+        with st.container(border=True):
+            col_name, col_desc, col_btn = st.columns([2, 3, 1])
+            with col_name:
+                if icon_html:
+                    st.markdown(
+                        f'<div style="font-weight:600;line-height:1.4;">{icon_html}{name}</div>',
+                        unsafe_allow_html=True,
+                    )
+                else:
+                    st.markdown(f"**{name}**")
+            with col_desc:
+                st.caption(desc)
+            with col_btn:
+                url = f"{APP_URLS[app_key]}?lang={lang_param}"
+                button_html = f'''
+                    <a href="{url}" target="_blank" rel="noopener noreferrer" style="
+                        display: inline-block;
+                        width: 100%;
+                        padding: 8px 16px;
+                        background-color: #ff4b4b;
+                        color: white;
+                        text-align: center;
+                        text-decoration: none;
+                        border-radius: 8px;
+                        font-weight: 500;
+                        cursor: pointer;
+                    ">{t()['enter_app']}</a>
+                    '''
+                st.markdown(button_html, unsafe_allow_html=True)
+
+
+def render_guest_home():
+    """Default landing page: app home is visible without signing in."""
+    col1, col2, col3 = st.columns([1, 3, 1])
+    with col2:
+        st.markdown(f"<h1 style='text-align: center;'>{t()['main_title']}</h1>", unsafe_allow_html=True)
+        st.markdown(f"<p style='text-align: center; color: gray;'>{t()['main_subtitle']}</p>", unsafe_allow_html=True)
+        st.markdown("---")
+        st.caption(
+            "免登录即可浏览全部工具；点击「进入」后，需要使用计算、次数或进阶功能时才会提示登录／升级。"
+            if st.session_state.lang == "zh"
+            else "Browse every tool without signing in. Login / upgrade is only prompted when you use calculations, trials or advanced features."
+        )
+        col_login, col_register = st.columns(2)
+        with col_login:
+            if st.button(t()["login_btn"], key="guest_home_login", use_container_width=True, type="primary"):
+                st.session_state.show_login = True
+                st.session_state.show_register = False
+                st.rerun()
+        with col_register:
+            if st.button(t()["register_btn"], key="guest_home_register", use_container_width=True):
+                st.session_state.show_login = True
+                st.session_state.show_register = True
+                st.rerun()
+        st.markdown("---")
+        render_guest_app_navigation()
 
 
 def render_main_app():
@@ -3165,6 +3261,9 @@ def main():
         # 邮件重置链接优先处理（未登录也可打开）
         if not st.session_state.get("authenticated") and render_password_reset_panel():
             return
+        # Stripe 支付成功后需要重新登录才能刷新权限，直接带到登录页
+        if not st.session_state.get("authenticated") and "payment_success" in st.query_params:
+            st.session_state.show_login = True
         render_sidebar()
         render_top_buttons()
         if st.session_state.get("show_admin_login", False):
@@ -3174,8 +3273,10 @@ def main():
                 render_register_form()
             elif st.session_state.get("reset_password", False):
                 render_reset_password_form()
-            else:
+            elif st.session_state.get("show_login", False):
                 render_login_form()
+            else:
+                render_guest_home()
         else:
             if st.session_state.get("admin_mode", False):
                 render_admin_panel()
