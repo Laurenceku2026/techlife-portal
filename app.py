@@ -2123,20 +2123,43 @@ def _launch_url_for(app_key: str) -> str:
     )
 
 
+def _auto_open_app(app_key: str):
+    """Best-effort automatic redirect to the child app right after sign-in."""
+    import json
+
+    url = json.dumps(_launch_url_for(app_key))
+    script = (
+        "<script>(function(){var u=" + url + ";"
+        "try{var w=window.open(u,'_blank');if(w){w.focus();return;}}catch(e){}"
+        "try{window.top.location.href=u;}catch(e){window.location.href=u;}"
+        "})();</script>"
+    )
+    try:
+        from streamlit.components.v1 import html as components_html
+        components_html(script, height=0)
+    except Exception:
+        # Newer Streamlit versions may drop components.v1.html; fall back quietly,
+        # the collapsed manual link in the dialog is still available.
+        try:
+            st.iframe(script, height=0)
+        except Exception:
+            pass
+
+
 def _render_launch_button(app_key: str):
-    """Big 'open app' link shown right after sign-in."""
+    """Collapsed fallback link, only used if the automatic redirect was blocked."""
     lang = st.session_state.get("lang", "zh")
     name = t().get(f"nav_app_{app_key}") or app_display_name(app_key, lang=lang)
     label = f"👉 進入 {name}" if lang == "zh" else f"👉 Open {name}"
     url = escape(_launch_url_for(app_key), quote=True)
-    st.markdown(
-        '<a href="' + url + '" target="_blank" rel="noopener noreferrer" style="'
-        'display:inline-block;width:100%;padding:8px 16px;background-color:#ff4b4b;'
-        'color:white;text-align:center;text-decoration:none;border-radius:8px;'
-        'font-weight:500;cursor:pointer;">' + label + '</a>',
-        unsafe_allow_html=True,
-    )
-    st.caption("新視窗開啟" if lang == "zh" else "Opens in a new tab")
+    with st.expander(
+        "若沒有自動開啟，請展開這裡" if lang == "zh" else "Didn't open automatically? Expand here",
+        expanded=False,
+    ):
+        st.markdown(
+            '<a href="' + url + '" target="_blank" rel="noopener noreferrer">' + label + "</a>",
+            unsafe_allow_html=True,
+        )
 
 
 @st.dialog("登入 / 註冊 · Sign in / Register")
@@ -2152,6 +2175,8 @@ def _open_app_access_dialog(app_key: str):
     )
 
     if st.session_state.get("authenticated"):
+        st.success("✅ 已登入，正在開啟工具…" if zh else "✅ Signed in. Opening the tool…")
+        _auto_open_app(app_key)
         _render_launch_button(app_key)
         return
 
@@ -2166,7 +2191,8 @@ def _open_app_access_dialog(app_key: str):
         if submitted and email and password:
             ok, err = _sign_in(email, password)
             if ok:
-                st.success("✅ 登入成功，可直接進入工具" if zh else "✅ Signed in. You can open the tool now.")
+                st.success("✅ 登入成功，正在開啟工具…" if zh else "✅ Signed in. Opening the tool…")
+                _auto_open_app(app_key)
                 _render_launch_button(app_key)
             else:
                 st.error(err)
@@ -2240,7 +2266,6 @@ def render_guest_app_navigation():
                     type="primary",
                     use_container_width=True,
                 ):
-                    st.session_state.pending_app_key = app_key
                     _open_app_access_dialog(app_key)
 
 
@@ -2276,18 +2301,6 @@ def render_main_app():
 
     col1, col2, col3 = st.columns([1, 3, 1])
     with col2:
-        pending_app = st.session_state.pop("pending_app_key", None)
-        if pending_app and pending_app in APP_URLS:
-            _pending_name = t().get(f"nav_app_{pending_app}") or app_display_name(
-                pending_app, lang=st.session_state.lang
-            )
-            st.success(
-                f"✅ 已登入，點擊下方按鈕開啟「{_pending_name}」"
-                if st.session_state.lang == "zh"
-                else f"✅ Signed in. Click below to open {_pending_name}"
-            )
-            _render_launch_button(pending_app)
-            st.markdown("---")
         profile = safe_get_profile(st.session_state.user_id)
         tier = profile.get("subscription_tier", "free")
         remaining = profile.get("free_trials_remaining", 30)
