@@ -2127,11 +2127,24 @@ def _auto_open_app(app_key: str):
     """Best-effort automatic redirect to the child app right after sign-in."""
     import json
 
-    url = json.dumps(_launch_url_for(app_key))
+    try:
+        url = json.dumps(_launch_url_for(app_key))
+    except Exception:
+        # Profile lookup can fail transiently; the signed-in home still works and
+        # its normal "Enter" button remains available.
+        return
     script = (
         "<script>(function(){var u=" + url + ";"
-        "try{var w=window.open(u,'_blank');if(w){w.focus();return;}}catch(e){}"
-        "try{window.top.location.href=u;}catch(e){window.location.href=u;}"
+        "function fallback(){"
+        "try{window.parent.location.href=u;return;}catch(e){}"
+        "try{window.top.location.href=u;return;}catch(e){}"
+        "try{var d=window.parent.document;if(d&&d.head){"
+        "var m=d.createElement('meta');m.setAttribute('http-equiv','refresh');"
+        "m.setAttribute('content','0;url='+u);d.head.appendChild(m);return;}}catch(e){}"
+        "try{window.location.href=u;}catch(e){}"
+        "}"
+        "try{var w=window.open(u,'_blank');if(w){try{w.opener=null;w.focus();}catch(e){}return;}}catch(e){}"
+        "fallback();"
         "})();</script>"
     )
     try:
@@ -2176,7 +2189,6 @@ def _open_app_access_dialog(app_key: str):
 
     if st.session_state.get("authenticated"):
         st.success("✅ 已登入，正在開啟工具…" if zh else "✅ Signed in. Opening the tool…")
-        _auto_open_app(app_key)
         _render_launch_button(app_key)
         return
 
@@ -2191,9 +2203,10 @@ def _open_app_access_dialog(app_key: str):
         if submitted and email and password:
             ok, err = _sign_in(email, password)
             if ok:
-                st.success("✅ 登入成功，正在開啟工具…" if zh else "✅ Signed in. Opening the tool…")
-                _auto_open_app(app_key)
-                _render_launch_button(app_key)
+                # Full-page rerun: the main app renders as signed-in, and main()
+                # picks up pending_app_key to open the child app automatically.
+                st.session_state.pending_app_key = app_key
+                st.rerun()
             else:
                 st.error(err)
         if st.button(t()["forgot_password"], key="guest_access_forgot", use_container_width=True):
@@ -3390,6 +3403,11 @@ def main():
         # Stripe 支付成功后需要重新登录才能刷新权限，直接带到登录页
         if not st.session_state.get("authenticated") and "payment_success" in st.query_params:
             st.session_state.show_login = True
+        # A guest signed in from a child-app dialog: the full rerun renders the
+        # signed-in home, and this one-shot hook opens that child app in a new tab.
+        _pending_open = st.session_state.pop("pending_app_key", None)
+        if st.session_state.get("authenticated") and _pending_open in APP_URLS:
+            _auto_open_app(_pending_open)
         render_sidebar()
         render_top_buttons()
         if st.session_state.get("show_admin_login", False):
