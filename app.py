@@ -1737,6 +1737,19 @@ def render_login_form():
                 st.session_state.reset_password = True
                 st.rerun()
 
+        # Guest read-only preview (pilot: EML calculator).  Sign-in, trials
+        # and subscription logic above are untouched.
+        st.markdown("---")
+        with st.container(border=True):
+            if st.session_state.lang == "zh":
+                st.markdown("**🔎 免費預覽（無需登入）**")
+                st.caption("健康照明計算器 EML / m-EDI：可先瀏覽介面、方法說明與光譜資料；按「計算」時才會提示登入／註冊，新帳號有 30 次免費額度。")
+                st.markdown("[免費預覽健康照明計算器 →](https://healthy-light-calculator.streamlit.app)")
+            else:
+                st.markdown("**🔎 Free preview (no sign-in)**")
+                st.caption("Healthy Lighting Calculator (EML / m-EDI): browse the interface, method notes and spectral data first; only the Calculate button prompts sign-in, with 30 free trials.")
+                st.markdown("[Preview the EML calculator →](https://healthy-light-calculator.streamlit.app)")
+
 def render_register_form():
     col1, col2, col3 = st.columns([1, 2, 1])
     with col2:
