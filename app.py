@@ -461,10 +461,10 @@ def _trials_display(value) -> int:
 # ==================== 多语言配置 ====================
 TEXTS = {
     "zh": {
-        "sidebar_title": "TechLife Suite",
+        "sidebar_title": "TechLife Portal",
         "about_header": "📘 关于系统",
         "about_text": """
-**TechLife Suite** 是专为研发工程师打造的 **AI 赋能 DFSS（六西格玛设计）** 平台。
+**TechLife Portal** 是专为研发工程师打造的 **AI 赋能 DFSS（六西格玛设计）** 平台。
 
 我们致力于用人工智能简化复杂的产品开发流程，覆盖从市场输入、设计预防到失效根治的完整闭环：
 
@@ -478,7 +478,7 @@ TEXTS = {
 """,
         "contact_header": "📧 联系我们",
         "contact_email": "邮箱: Techlife2027@gmail.com",
-        "main_title": "TechLife Suite 门户",
+        "main_title": "TechLife Portal 工程工具门户",
         "main_subtitle": "一站式工程研发 AI 工具集",
         "email_placeholder": "请输入邮箱",
         "password_placeholder": "请输入密码",
@@ -679,10 +679,10 @@ TEXTS = {
         "license_expire": "使用到期日",
     },
     "en": {
-        "sidebar_title": "TechLife Suite",
+        "sidebar_title": "TechLife Portal",
         "about_header": "📘 About System",
         "about_text": """
-**TechLife Suite** is an **AI-empowered DFSS (Design for Six Sigma)** platform for R&D engineers.
+**TechLife Portal** is an **AI-empowered DFSS (Design for Six Sigma)** platform for R&D engineers.
 
 We use artificial intelligence to simplify complex product development, covering the full loop from market input and design prevention to failure resolution:
 
@@ -696,7 +696,7 @@ Let AI be your Chief Product Development Engineer.
 """,
         "contact_header": "📧 Contact Us",
         "contact_email": "Email: Techlife2027@gmail.com",
-        "main_title": "TechLife Suite Portal",
+        "main_title": "TechLife Portal",
         "main_subtitle": "One-stop AI Toolkit for R&D Engineering",
         "email_placeholder": "Enter your email",
         "password_placeholder": "Enter your password",
